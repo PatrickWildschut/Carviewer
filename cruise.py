@@ -12,6 +12,9 @@ enabled = False
 minSpeed = 30
 maxSpeed = 150
 desiredSpeed = minSpeed
+desiredSpeedSet = False  # False until cruise control was used this session
+holdSnapped = False
+holdAccelOffset = 2  # km/h above current speed while holding: gentle acceleration
 voltageIntervene = 0.008
 alpha = 0.0001
 
@@ -169,27 +172,45 @@ def cruise_control_screen(carplay):
 
 def cruise_tick():
     # Runs on every frame in the background, whatever screen is shown
-    global currentSpeed
+    global currentSpeed, holdSnapped
 
     with cruise_lock:
         oldSpeed.append(currentSpeed)
         oldSpeed.pop(0)
         currentSpeed = GetSpeed()
 
-        shortPress = GetInfoButtonCruiseShortPressed()
+        click = GetInfoButtonCruiseClick()
         longTicks = GetInfoButtonLongPressed()
 
-        # short press disables
-        if shortPress and enabled:
+        if click == 1 and enabled:
+            # single press turns cruise control off
             set_cruise_control_enabled(False)
-
-        # holding: first tick enables, every tick after that (or every tick while already enabled) adds 1 km/h
-        for _ in range(longTicks):
-            if not enabled:
+        elif click == 2:
+            if enabled:
+                setDesiredSpeed(desiredSpeed - 1)
+            elif desiredSpeedSet:
+                # resume at the previous desired speed
                 set_cruise_control_enabled(True)
-                setDesiredSpeed(currentSpeed)
+        elif click == 3 and enabled:
+            setDesiredSpeed(desiredSpeed + 1)
+
+        # holding: while off, enables on the current speed; while on, keeps the target a little
+        # above the current speed (gentle acceleration) and takes the current speed on release
+        if longTicks and not enabled:
+            set_cruise_control_enabled(True)
+            setDesiredSpeed(currentSpeed)
+            holdSnapped = True
+        elif longTicks:
+            holdSnapped = True
+
+        if holdSnapped:
+            if GetInfoButtonHeld():
+                if enabled:
+                    setDesiredSpeed(currentSpeed + holdAccelOffset)
             else:
-                setDesiredSpeed(desiredSpeed + 1)
+                holdSnapped = False
+                if enabled:
+                    setDesiredSpeed(currentSpeed)
 
         if enabled:
             cruise_control()
@@ -273,7 +294,8 @@ def calculateNewVoltage():
     currentVoltage = max(min(3.29, currentVoltage), minimalVoltage)
 
 def setDesiredSpeed(value):
-    global desiredSpeed
+    global desiredSpeed, desiredSpeedSet
+    desiredSpeedSet = True
     desiredSpeed = max(min(value, maxSpeed), minSpeed)
     desiredSpeed = int(desiredSpeed) + 0.5
 

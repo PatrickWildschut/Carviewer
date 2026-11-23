@@ -125,9 +125,9 @@ def GetInfoButtonOnPressed():
     # short press, fires on release
     return info_button.short_pressed(_info_key_down())
 
-def GetInfoButtonCruiseShortPressed():
-    # short press as seen by the cruise thread
-    return info_button.cruise_short_pressed(_info_key_down())
+def GetInfoButtonCruiseClick():
+    # 'single', 'double' or None, as seen by the cruise thread
+    return info_button.cruise_click(_info_key_down())
 
 def GetInfoButtonHeld():
     # True while the info button is down

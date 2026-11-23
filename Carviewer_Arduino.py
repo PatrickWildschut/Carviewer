@@ -258,9 +258,9 @@ def GetInfoButtonOnPressed():
     # short press, fires on release
     return info_button.short_pressed(serial_info_button)
 
-def GetInfoButtonCruiseShortPressed():
-    # short press as seen by the cruise thread
-    return info_button.cruise_short_pressed(serial_info_button)
+def GetInfoButtonCruiseClick():
+    # 'single', 'double' or None, as seen by the cruise thread
+    return info_button.cruise_click(serial_info_button)
 
 def GetInfoButtonLongPressed():
     # number of long press ticks (one per second held, first at the long press threshold)
