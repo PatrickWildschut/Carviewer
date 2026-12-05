@@ -21,7 +21,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "wayland")
 adc_lock = threading.Lock()
 
 # Global variables
-serial_info_button = False
+# raw reading is inverted ('0' = pressed), so True means released
+serial_info_button = True
 serial_brake = False
 serial_clutch = False
 serial_speed = 0.0
@@ -33,6 +34,12 @@ current_gear = -1
 SERIAL_PORTS = ['/dev/ttyUSB0', '/dev/ttyUSB1', '/dev/ttyACM0', '/dev/ttyACM1']
 SERIAL_RETRY_DELAY = 1  # seconds between reconnect attempts
 SERIAL_STALL_TIMEOUT = 3  # seconds without a full line before reconnecting
+SERIAL_SETTLE_TIME = 2  # seconds after (re)connect during which the info button is ignored
+
+# The button is ignored until the link has settled after a (re)connect, and then until it has
+# been seen released once, so boot noise or a floating pin can't look like a press
+info_ready_at = float('inf')
+info_armed = False
 
 def open_serial():
     # Keep trying until one of the ports opens
@@ -49,7 +56,7 @@ def open_serial():
 def read_serial():
     # Runs forever: reconnects whenever the port disappears or errors out,
     # instead of letting the exception kill the thread
-    global serial_info_button
+    global serial_info_button, info_ready_at, info_armed
 
     while True:
         ser = open_serial()
@@ -62,12 +69,14 @@ def read_serial():
                 ser.close()
             except Exception:
                 pass
-        # Don't leave the button stuck "pressed" while disconnected
-        serial_info_button = False
+        # Don't leave the button stuck "pressed" while disconnected (raw True = released)
+        serial_info_button = True
+        info_ready_at = float('inf')
+        info_armed = False
         time.sleep(SERIAL_RETRY_DELAY)
 
 def read_serial_lines(ser):
-    global serial_info_button, serial_brake, serial_clutch, serial_speed, serial_rpm
+    global serial_info_button, serial_brake, serial_clutch, serial_speed, serial_rpm, info_ready_at
 
     buffer = ""
     last_line_time = time.time()
@@ -98,6 +107,8 @@ def read_serial_lines(ser):
                             serial_clutch = (clutch_str == '1')
                             serial_brake  = (brake_str == '1')
                             serial_info_button = (info_str ==  '1')
+                            if info_ready_at == float('inf'):
+                                info_ready_at = time.time() + SERIAL_SETTLE_TIME
                         else:
                             print(f"[Serial Parse Error] Incomplete line: {line}")
                     except Exception as e:
@@ -254,21 +265,32 @@ def SetRelays(value):
 
 info_button = InfoButton()
 
+def _info_raw():
+    # raw info button reading (True = released), forced to released until it is trustworthy
+    global info_armed
+    if time.time() < info_ready_at:
+        return True
+    if not info_armed:
+        if serial_info_button:
+            info_armed = True
+        return True
+    return serial_info_button
+
 def GetInfoButtonOnPressed():
     # short press, fires on release
-    return info_button.short_pressed(serial_info_button)
+    return info_button.short_pressed(_info_raw())
 
 def GetInfoButtonCruiseClick():
     # 'single', 'double' or None, as seen by the cruise thread
-    return info_button.cruise_click(serial_info_button)
+    return info_button.cruise_click(_info_raw())
 
 def GetInfoButtonLongPressed():
     # number of long press ticks (one per second held, first at the long press threshold)
-    return info_button.long_ticks(serial_info_button)
+    return info_button.long_ticks(_info_raw())
 
 def GetInfoButtonHeld():
     # True while the info button is down
-    return info_button.held(serial_info_button)
+    return info_button.held(_info_raw())
 
 def GetButtonPressed():
     return not GPIO.input(cruiseButtonPressed_pin)
